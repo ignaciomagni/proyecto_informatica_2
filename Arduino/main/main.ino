@@ -33,7 +33,54 @@ MFRC522 rfid(PIN_RFID_SS, PIN_RFID_RST);
 DHT dht(PIN_DHT, DHT11);
 Servo cerradura;
 
-bool luces[3] = {false, false, false};
+class Luz {
+  public:
+    Luz(uint8_t pin) : pin_(pin), encendida_(false) {}
+
+    void iniciar() {
+      pinMode(pin_, OUTPUT);
+      establecer(false);
+    }
+
+    void establecer(bool encendida) {
+      encendida_ = encendida;
+      digitalWrite(pin_, encendida_ ? HIGH : LOW);
+    }
+
+    bool estaEncendida() const {
+       return encendida_;
+    }
+
+  private:
+    uint8_t pin_;
+    bool encendida_;
+};
+
+class Indicadores {
+  public:
+    Indicadores() : apagarAutomaticamente_(false), encendidosDesde_(0) {}
+
+    void cambiar(bool verde, bool amarillo, bool rojo, bool autoOff) {
+      digitalWrite(PIN_LED_VERDE, verde ? HIGH : LOW);
+      digitalWrite(PIN_LED_AMARILLO, amarillo ? HIGH : LOW);
+      digitalWrite(PIN_LED_ROJO, rojo ? HIGH : LOW);
+      apagarAutomaticamente_ = autoOff && (verde || amarillo || rojo);
+      encendidosDesde_ = millis();
+    }
+
+    void actualizar() {
+      if (apagarAutomaticamente_ && millis() - encendidosDesde_ >= LEDS_ESTADOS_MS) {
+        cambiar(false, false, false, false);
+      }
+    }
+
+  private:
+    bool apagarAutomaticamente_;
+    uint32_t encendidosDesde_;
+};
+
+Luz luces[3] = {Luz(PIN_LUZ_1), Luz(PIN_LUZ_2), Luz(PIN_LUZ_3)};
+Indicadores indicadores;
 bool modoRegistro = false;
 bool cerraduraAbierta = false;
 bool usuariosConocidos = false;
@@ -51,18 +98,12 @@ bool ultimoEstadoPuerta = HIGH;
 bool estadoPuerta = HIGH;
 String lineaComando;
 bool serialOverflow = false;
-bool autoApagarLeds = false;
-uint32_t ledsPrendidos = 0;
 
 void enviarMensaje(const String &mensaje) {
   Serial.println(mensaje);
 }
 void cambiarLeds(bool verde, bool amarillo, bool rojo, bool autoOff) {
-  digitalWrite(PIN_LED_VERDE, verde ? HIGH : LOW);
-  digitalWrite(PIN_LED_AMARILLO, amarillo ? HIGH : LOW);
-  digitalWrite(PIN_LED_ROJO, rojo ? HIGH : LOW);
-  autoApagarLeds = autoOff && (verde || amarillo || rojo);
-  ledsPrendidos = millis();
+  indicadores.cambiar(verde, amarillo, rojo, autoOff);
 }
 void cambiarEstadoLeds(bool verde, bool amarillo, bool rojo) {
   cambiarLeds(verde, amarillo, rojo, true);
@@ -74,7 +115,7 @@ void beep(uint16_t frecuencia, uint16_t duracion) {
   tone(PIN_BUZZER, frecuencia, duracion);
 }
 void actualizarEstadoLeds() {
-  if (autoApagarLeds && millis() - ledsPrendidos >= LEDS_ESTADOS_MS) cambiarEstadoLeds(false, false, false);
+  indicadores.actualizar();
 }
 String normalizarUID(String uid) {
   uid.trim();
@@ -131,9 +172,7 @@ void reemplazarUsuarios(String csv) {
 }
 void cambiarLuz(uint8_t index, bool estado) {
   if (index > 2) return;
-  luces[index] = estado;
-  const uint8_t pines[] = {PIN_LUZ_1, PIN_LUZ_2, PIN_LUZ_3};
-  digitalWrite(pines[index], estado ? HIGH : LOW);
+  luces[index].establecer(estado);
   enviarMensaje("LUZ" + String(index + 1) + "=" + (estado ? "ENCENDIDA" : "APAGADA"));
 }
 void recibirComando(String linea) {
@@ -165,7 +204,7 @@ void recibirComando(String linea) {
     enviarMensaje("PUERTA=" + String(estadoPuerta == LOW ? "ABIERTA" : "CERRADA"));
     enviarMensaje("CERRADURA=" + String(cerraduraAbierta ? "ABIERTA" : "CERRADA"));
     for (int i = 0; i < 3; i++) {
-      enviarMensaje("LUZ" + String(i+1) + "=" + (luces[i] ? "ENCENDIDA" : "APAGADA"));
+      enviarMensaje("LUZ" + String(i+1) + "=" + (luces[i].estaEncendida() ? "ENCENDIDA" : "APAGADA"));
     }
   } else enviarMensaje("ERROR=COMANDO_DESCONOCIDO," + comando);
 }
@@ -263,18 +302,13 @@ void logicaDHT() {
 void setup() {
   Serial.begin(VELOCIDAD_SERIAL);
   lineaComando.reserve(LINEA_SERIAL_MAX);
-  pinMode(PIN_LUZ_1, OUTPUT);
-  pinMode(PIN_LUZ_2, OUTPUT);
-  pinMode(PIN_LUZ_3, OUTPUT);
   pinMode(PIN_LED_VERDE, OUTPUT);
   pinMode(PIN_LED_AMARILLO, OUTPUT);
   pinMode(PIN_LED_ROJO, OUTPUT);
   pinMode(PIN_BUZZER, OUTPUT);
   pinMode(PIN_PUERTA, INPUT_PULLUP);
   pinMode(PIN_BOTON_INTERIOR, INPUT_PULLUP);
-  digitalWrite(PIN_LUZ_1, LOW);
-  digitalWrite(PIN_LUZ_2, LOW);
-  digitalWrite(PIN_LUZ_3, LOW);
+  for (size_t i = 0; i < 3; ++i) luces[i].iniciar();
   cambiarEstadoLeds(false, false, false);
   cerradura.setPeriodHertz(50);
   cerradura.attach(PIN_SERVO, 500, 2400);
