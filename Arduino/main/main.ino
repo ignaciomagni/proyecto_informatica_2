@@ -81,7 +81,15 @@ class Indicadores {
 
 Luz luces[3] = {Luz(PIN_LUZ_1), Luz(PIN_LUZ_2), Luz(PIN_LUZ_3)};
 Indicadores indicadores;
-bool modoRegistro = false;
+
+enum EstadoSistema {
+  INICIALIZANDO,
+  ESPERANDO_USUARIOS,
+  OPERATIVO,
+  REGISTRANDO_TARJETA
+};
+
+EstadoSistema estadoSistema = INICIALIZANDO;
 bool cerraduraAbierta = false;
 bool usuariosConocidos = false;
 String uidsAutorizadas[USUARIOS_MAX];
@@ -125,10 +133,18 @@ String normalizarUID(String uid) {
   uid.replace("-", "");
   return uid;
 }
+void cambiarEstadoSistema(EstadoSistema nuevoEstado) {
+  estadoSistema = nuevoEstado;
+}
+bool estaRegistrando() {
+  return estadoSistema == REGISTRANDO_TARJETA;
+}
 void bloquearPuerta() {
   cerradura.write(ANGULO_CIERRE_SERVO);
   cerraduraAbierta = false;
-  if (!modoRegistro) cambiarEstadoLeds(false, false, false);
+  if (!estaRegistrando()) {
+    cambiarEstadoLeds(false, false, false);
+  }
   enviarMensaje("CERRADURA=CERRADA");
 }
 void desbloquearPuerta(const String &razon) {
@@ -168,6 +184,7 @@ void reemplazarUsuarios(String csv) {
     }
   }
   usuariosConocidos = true;
+  if (!estaRegistrando()) cambiarEstadoSistema(OPERATIVO);
   enviarMensaje("USUARIOS_SINCRONIZADOS=" + String(cantidadAutorizadas));
 }
 void cambiarLuz(uint8_t index, bool estado) {
@@ -187,12 +204,12 @@ void recibirComando(String linea) {
   if (comando == "PING") enviarMensaje("PONG");
   else if (comando == "USUARIOS") reemplazarUsuarios(valor);
   else if (comando == "REGISTRAR") {
-    modoRegistro = true;
+    cambiarEstadoSistema(REGISTRANDO_TARJETA);
     registroEmpezo = millis();
     mantenerEstadoLeds(false, true, false);
     enviarMensaje("REGISTRO=LISTO");
   } else if (comando == "CANCELAR_REGISTRO") {
-    modoRegistro = false;
+    cambiarEstadoSistema(usuariosConocidos ? OPERATIVO : ESPERANDO_USUARIOS);
     cambiarEstadoLeds(false, false, false);
     enviarMensaje("REGISTRO=CANCELADO");
   } else if (comando == "LUZ1") cambiarLuz(0, valor == "ENCENDIDA" || valor == "1");
@@ -232,27 +249,22 @@ String leerUID() {
   uid.toUpperCase();
   return uid;
 }
-void scanRFID() {
-  if (!rfid.PICC_IsNewCardPresent() || !rfid.PICC_ReadCardSerial()) return;
+bool leerNuevaTarjeta(String &uidOut) {
+  if (!rfid.PICC_IsNewCardPresent() || !rfid.PICC_ReadCardSerial()) return false;
   const uint32_t ahora = millis();
-  String uid = leerUID();
+  uidOut = leerUID();
   rfid.PICC_HaltA();
   rfid.PCD_StopCrypto1();
-  if (ahora - ultimoRfid < RFID_COOLDOWN_MS) return;
+  if (ahora - ultimoRfid < RFID_COOLDOWN_MS) return false;
   ultimoRfid = ahora;
-  if (modoRegistro) {
-    modoRegistro = false;
-    cambiarEstadoLeds(false, false, false);
-    enviarMensaje("UID_REGISTRO=" + uid);
-    beep(1400, 100);
-    return;
-  }
+  return true;
+}
+void procesarRfidOpertivo() {
+  String uid;
+  if (!leerNuevaTarjeta(uid)) return;
+
   enviarMensaje("TARJETA=" + uid);
-  if (!usuariosConocidos) {
-    cambiarEstadoLeds(false, false, true);
-    beep(500, 250);
-    enviarMensaje("ACCESO=DENEGADO,UID=" + uid + ",RAZON=USUARIOS_NO_SINCRONIZADOS");
-  } else if (estaAutorizada(uid)) {
+  if (estaAutorizada(uid)) {
     cambiarEstadoLeds(true, false, false);
     enviarMensaje("ACCESO=CONSEDIDO,UID=" + uid);
     desbloquearPuerta("RFID");
@@ -261,6 +273,24 @@ void scanRFID() {
     beep(450, 350);
     enviarMensaje("ACCESO=DENEGADO,UID=" + uid);
   }
+}
+void procesarRfidSinUsuarios() {
+  String uid;
+  if (!leerNuevaTarjeta(uid)) return;
+
+  enviarMensaje("TARJETA=" + uid);
+  cambiarEstadoLeds(false, false, true);
+  beep(500, 250);
+  enviarMensaje("ACCESO=DENEGADO,UID=" + uid + ",RAZON=USUARIOS_NO_SINCRONIZADOS");
+}
+void procesarRfidRegistro() {
+  String uid;
+  if (!leerNuevaTarjeta(uid)) return;
+
+  cambiarEstadoSistema(usuariosConocidos ? OPERATIVO : ESPERANDO_USUARIOS);
+  cambiarEstadoLeds(false, false, false);
+  enviarMensaje("UID_REGISTRO=" + uid);
+  beep(1400, 100);
 }
 void logicaBoton() {
   bool lectura = digitalRead(PIN_BOTON_INTERIOR);
@@ -299,6 +329,11 @@ void logicaDHT() {
   }
   enviarMensaje("AMB=T:" + String(temperatura, 1) + ",H:" + String(humedad, 1));
 }
+void actualizarCerraduraAutomatica() {
+  if (cerraduraAbierta && estadoPuerta == HIGH && millis() - desbloqueoEmpezo >= DURACION_DESBLOQUEO_MS) {
+    bloquearPuerta();
+  }
+}
 void setup() {
   Serial.begin(VELOCIDAD_SERIAL);
   lineaComando.reserve(LINEA_SERIAL_MAX);
@@ -308,31 +343,52 @@ void setup() {
   pinMode(PIN_BUZZER, OUTPUT);
   pinMode(PIN_PUERTA, INPUT_PULLUP);
   pinMode(PIN_BOTON_INTERIOR, INPUT_PULLUP);
+
   for (size_t i = 0; i < 3; ++i) luces[i].iniciar();
   cambiarEstadoLeds(false, false, false);
+
   cerradura.setPeriodHertz(50);
   cerradura.attach(PIN_SERVO, 500, 2400);
   cerradura.write(ANGULO_CIERRE_SERVO);
+
   dht.begin();
   SPI.begin();
   rfid.PCD_Init();
   delay(100);
+
+  cambiarEstadoSistema(ESPERANDO_USUARIOS);
   enviarMensaje("LISTO=ESP32_DOMOTICA_V1");
   enviarMensaje("INFO=Enviar USUARIOS=uid1,uid2 despues de inicio");
 }
 void loop() {
   leerComandoSerial();
-  logicaBoton();
   logicaSensorPuerta();
-  scanRFID();
   logicaDHT();
   actualizarEstadoLeds();
-  if (cerraduraAbierta && estadoPuerta == HIGH && millis() - desbloqueoEmpezo >= DURACION_DESBLOQUEO_MS) {
-    bloquearPuerta();
-  }
-  if (modoRegistro && millis() - registroEmpezo >= DURACION_REGISTRO_MS) {
-    modoRegistro = false;
-    cambiarEstadoLeds(false, false, false);
-    enviarMensaje("REGISTRO=TIEMPO_TERMINADO");
+  actualizarCerraduraAutomatica();
+
+  switch(estadoSistema) {
+    case INICIALIZANDO:
+      cambiarEstadoSistema(ESPERANDO_USUARIOS);
+      break;
+
+    case ESPERANDO_USUARIOS:
+      logicaBoton();
+      procesarRfidSinUsuarios();
+      break;
+    
+    case OPERATIVO:
+      logicaBoton();
+      procesarRfidOpertivo();
+      break;
+
+    case REGISTRANDO_TARJETA:
+      procesarRfidRegistro();
+      if (estaRegistrando() && millis() - registroEmpezo >= DURACION_REGISTRO_MS) {
+        cambiarEstadoSistema(usuariosConocidos ? OPERATIVO : ESPERANDO_USUARIOS);
+        cambiarEstadoLeds(false, false, false);
+        enviarMensaje("REGISTRO=TIEMPO_TERMINADO");
+      }
+      break;
   }
 }
