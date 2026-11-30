@@ -2,6 +2,17 @@ import processing.serial.*;
 
 Serial puerto;
 
+enum estadosSistema{
+  CONECTANDO,
+  ESPERANDO_ESP32,
+  CONECTADO,
+  ESPERANDO_UID_REGISTRO,
+  INGRESANDO_NOMBRE,
+  ERROR
+}
+
+estadosSistema estadoSistema = estadosSistema.CONECTANDO;
+
 final int MAX_MUESTRAS_REG = 10;
 float[] tiemposRegMin = new float[MAX_MUESTRAS_REG];
 float[] tempsRegC = new float[MAX_MUESTRAS_REG];
@@ -28,7 +39,7 @@ String ultimaTarjeta = "--";
 String ultimoAcceso = "Sin eventos";
 boolean cerraduraEstado = false;
 String puertoDeseado = "COM3";
-int ultimoIntentoConexion;
+int ultimoIntentoConexion = 0;
 int intervaloReconexion = 2000;
 
 Panel panelEventos;
@@ -114,6 +125,17 @@ class Panel {
  }
 }
 
+void cambiarEstado(estadosSistema nuevoEstado, String mensajeEstado){
+ estadoSistema=nuevoEstado;
+ if(mensajeEstado != null && mensajeEstado.length()>0){
+  estadoActual = mensajeEstado; 
+ }
+ if(estadoSistema != estadosSistema.INGRESANDO_NOMBRE){
+  idPendiente = "";
+  nombre = "";
+ }
+}
+
 void inicializarInterfaz(){
   panelEventos = new Panel(width * 0.2, height * 0.3, width * 0.3, height * 0.35, "Eventos recientes:");
   panelLuces = new Panel(width * 0.70, height * 0.215, width * 0.5, height * 0.175, "Control de luces");
@@ -168,10 +190,8 @@ void draw() {
     }
   }
   
-  if(puerto == null && millis() - ultimoIntentoConexion >= intervaloReconexion) {
-  ultimoIntentoConexion = millis();
-  conectarPuerto();
-  }
+  actualizarEstado();
+  
  panelLuces.dibujar();
  for (int i = 0; i < 3; i++) {
     botonesLuces[i].setActivo(lucesEstado[i]);
@@ -201,9 +221,29 @@ void draw() {
   text("Tarjetas registradas: "+ usuarios.size(), width*0.2, height * 0.65);
   text("Ultima tarjeta: " + ultimaTarjeta, width*0.2,height*0.7);
   text("Ultimo acceso: " + ultimoAcceso, width*0.2, height*0.75);
-  if(pedirNombre){
+  if(estadoSistema == estadosSistema.INGRESANDO_NOMBRE){
     text("Nombre "+ idPendiente + ": " + nombre, width*0.5, height * 0.9);  
  }    
+}
+
+void actualizarEstado(){
+ switch(estadoSistema){
+   case CONECTANDO:
+   case ESPERANDO_ESP32:
+   case ERROR:
+     if(puerto == null && millis()- ultimoIntentoConexion >= intervaloReconexion){
+        ultimoIntentoConexion = millis();
+        conectarPuerto();
+     }
+     break;
+   case CONECTADO:
+   case ESPERANDO_UID_REGISTRO:
+   case INGRESANDO_NOMBRE:
+     if(puerto == null){
+        cambiarEstado(estadosSistema.ERROR, "Conexion serie perdida"); 
+     }
+     break;
+ }
 }
 
 void conectarPuerto(){
@@ -220,25 +260,22 @@ void conectarPuerto(){
       try{
         puerto = new Serial(this, puertos[i], 115200);
         puerto.bufferUntil('\n');
-
-        estadoActual = "Conectando ESP32...";
         println("Intentando conectar con " + puertos[i]);
-
+        cambiarEstado(estadosSistema.ESPERANDO_ESP32, "Conectando ESP32...");
         return;
 
       }catch(RuntimeException e){
 
         puerto = null;
-        estadoActual = "Puerto ocupado o inaccesible";
         println("Error al abrir puerto: " + e.getMessage());
-
+        cambiarEstado(estadosSistema.ERROR, "Puerto ocupado o inaccesible");
         return;
       }
     }
   }
 
   puerto = null;
-  estadoActual = "Esperando ESP32...";
+  cambiarEstado(estadosSistema.CONECTANDO, "Esperando ESP32...");
 }
 
 void mouseWheel(processing.event.MouseEvent event){
@@ -253,6 +290,12 @@ void mouseWheel(processing.event.MouseEvent event){
 }
 
 void mousePressed(){
+  if(estadoSistema == estadosSistema.INGRESANDO_NOMBRE){
+   estadoActual = "Termina o cancela el registro actual primero";
+   return;
+  }
+  
+  
   for(int i = 0; i<3;i++){
    if(botonesLuces[i].fueClicado(mouseX, mouseY)) {
      boolean nuevoEstado=!lucesEstado[i]; 
@@ -277,30 +320,34 @@ void mousePressed(){
     btnActualizarEstado.setActivo(true);
   }
   if(btnRegistrarTarjeta.fueClicado(mouseX, mouseY)){
-    if(pedirNombre){
+    if(estadoSistema == estadosSistema.ESPERANDO_UID_REGISTRO){
       estadoActual = "Termina o cancela el registro actual primero";
       return;
     }
+    if(estadoSistema != estadosSistema.CONECTADO){
+     estadoActual = "Conecta el ESP32 antes de registrar tarjetas"; 
+     return;
+    }
     btnRegistrarTarjeta.setActivo(true);
-    registrando = true;
     enviarComando("REGISTRAR");
-    estadoActual = "Modo de registro activado: Acerca una tarjeta al lector";
+    cambiarEstado(estadosSistema.ESPERANDO_UID_REGISTRO, "Modo de registro activado: Acerca una tarjeta al lector");
     nuevoEvento("Solicitud de registro RFID");
   }
   if(btnCancelarRegistro.fueClicado(mouseX, mouseY)){
     btnCancelarRegistro.setActivo(true);
-    registrando = false;
-    pedirNombre = false;
-    idPendiente = "";
-    nombre = "";
-    enviarComando("CANCELAR_REGISTRO");
-    estadoActual = "Registro cancelado";
+    if(estadoSistema == estadosSistema.ESPERANDO_UID_REGISTRO || estadoSistema == estadosSistema.INGRESANDO_NOMBRE){
+     enviarComando("CANCELAR_REGISTRO"); 
+     cambiarEstado(estadosSistema.CONECTADO, "Registro cancelado");
+    }else {
+     estadoActual = "No hay un registro activo para cancelar"; 
+    }
     return;
   }
+  
 }
 
 void keyPressed(){
- if(!pedirNombre){
+ if(estadoSistema != estadosSistema.INGRESANDO_NOMBRE){
   return; 
  }
  if (key == ENTER || key == RETURN){
@@ -313,18 +360,11 @@ void keyPressed(){
     guardarUsuarios();
     sincronizarUsuarios();
     nuevoEvento("Tarjeta registrada: "+ usuario+" [" +idPendiente + "]");
-    estadoActual="Tarjeta registrada correctamente";
-    pedirNombre = false;
-    registrando = false;
-    idPendiente = "";
-    nombre = "";
+    cambiarEstado(estadosSistema.CONECTADO, "Tarjeta registrada correctamente");
  }else if(key == ESC){
     key = 0;
-    pedirNombre = false;
-    registrando = false;
-    idPendiente = "";
-    nombre = "";
     enviarComando("CANCELAR_REGISTRO");
+    cambiarEstado(estadosSistema.CONECTADO, "Registro cancelado");
  }else if(key == BACKSPACE){
    if(nombre.length()>0){
      nombre = nombre.substring(0, nombre.length()-1);
@@ -349,22 +389,19 @@ void serialEvent(Serial puerto){
   println("Mensaje recibido: " + mensaje);
   
   if(mensaje.startsWith("LISTO=")){
-    estadoActual = "ESP32 conectado";
+    cambiarEstado( estadosSistema.CONECTADO,"ESP32 conectado");
     sincronizarUsuarios();
     enviarComando("ESTADO");
   }else if(mensaje.startsWith("UID_REGISTRO=")){
-    idPendiente = procesarTexto(mensaje.substring("UID_REGISTRO=".length()));
-    if(usuarios.containsKey(idPendiente)){
-        estadoActual = "Esta tarjeta ya esta registrada como " + usuarios.get(idPendiente);
-        nuevoEvento("Intento de registrar UID ya existente: " + idPendiente);
-        pedirNombre = false;
-        registrando = false;
+    String uidLeido = procesarTexto(mensaje.substring("UID_REGISTRO=".length()));
+    if(usuarios.containsKey(uidLeido)){
+        nuevoEvento("Intento de registrar UID ya existente: " + uidLeido);
         sincronizarUsuarios();
+        cambiarEstado(estadosSistema.CONECTADO, "Esta tarjeta ya esta registrada como " + usuarios.get(uidLeido));
     }else{
-       pedirNombre = true;
-       registrando = false;
+       idPendiente = uidLeido;
        nombre = "";
-       estadoActual="UID leido. Escribe el nombre y pulsa ENTER para guardar";
+       cambiarEstado(estadosSistema.INGRESANDO_NOMBRE, "UID leido. Escribe el nombre y pulsa ENTER para guardar");
     }
   }else if(mensaje.startsWith("AMB=")){
     String info = mensaje.substring(4);
@@ -426,8 +463,7 @@ void serialEvent(Serial puerto){
   }else if(mensaje.startsWith("TARJETA=")){
     ultimaTarjeta = procesarTexto(mensaje.substring("TARJETA=".length()));
   } else if(mensaje.startsWith("REGISTRO=TIEMPO_TERMINADO")){
-    registrando=false;
-    estadoActual="Tiempo de registro agotado";
+      cambiarEstado(estadosSistema.CONECTADO, "Tiempo de registro agotado");
   }else if(mensaje.startsWith("ERROR_DE_SENSOR")){
     estadoActual = "Error leyendo DHT";
     nuevoEvento(estadoActual);
@@ -436,17 +472,26 @@ void serialEvent(Serial puerto){
   }else if (mensaje.startsWith("BOTON=")){
     nuevoEvento("Boton interior pulsado");
   }else if(mensaje.startsWith("REGISTRO=LISTO")){
-   estadoActual="Modo de registro: acerca una tarjeta al lector RFID"; 
+   cambiarEstado(estadosSistema.ESPERANDO_UID_REGISTRO,"Modo de registro: acerca una tarjeta al lector RFID"); 
+   }else if(mensaje.startsWith("REGISTRO=CANCELADO")){
+   cambiarEstado(estadosSistema.CONECTADO,"Registro cancelado en ESP32"); 
    }
 }
 
 void enviarComando(String comando){
  if(puerto == null){
-  estadoActual = "No se pudo enviar comando: Sin conexión serie";
+  cambiarEstado(estadosSistema.ERROR, "No se pudo enviar comando: Sin conexión serie");
   return;
  }
+ try{
  puerto.write(comando + "\n");
  println("Comando enviado: " + comando);
+ } catch (RuntimeException ignored){
+    puerto = null;
+ ultimoIntentoConexion = millis();
+ cambiarEstado(estadosSistema.ERROR, "Error de comunicacion serie");
+ }
+
  }
  
 void asegurarCarpetaData() {
