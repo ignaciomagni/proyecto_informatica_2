@@ -1,0 +1,8 @@
+#pragma once
+
+enum EstadoSistema {
+  INICIALIZANDO,
+  ESPERANDO_USUARIOS,
+  OPERATIVO,
+  REGISTRANDO_TARJETA
+};
