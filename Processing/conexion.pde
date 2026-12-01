@@ -55,7 +55,7 @@ void conectarPuerto(){
     if(puertos[i].equals(puertoDeseado)){
 
       try{
-        puerto = new Serial(this, puertos[i], 115200);
+        puerto = new Serial(this, puertos[i], VELOCIDAD_SERIAL);
         puerto.bufferUntil('\n');
         println("Intentando conectar con " + puertos[i]);
         cambiarEstado(estadosSistema.ESPERANDO_ESP32, "Conectando ESP32...");
