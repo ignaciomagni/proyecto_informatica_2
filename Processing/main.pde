@@ -1,3 +1,4 @@
+
 import processing.serial.*;
 
 Serial puerto;
@@ -41,6 +42,8 @@ boolean cerraduraEstado = false;
 String puertoDeseado = "COM3";
 int ultimoIntentoConexion = 0;
 int intervaloReconexion = 2000;
+int bgColor = 0;
+boolean modoOscuro = false;
 
 Panel panelEventos;
 Panel panelLuces;
@@ -54,6 +57,7 @@ Boton btnCerrar;
 Boton btnActualizarEstado;
 Boton btnRegistrarTarjeta;
 Boton btnCancelarRegistro;
+Boton btnModoOscuro;
 
 class Boton {
   float x;
@@ -76,19 +80,40 @@ class Boton {
    return dist(x,y,mx,my)<diametro * 0.5;
   }
   void dibujar(){
+   if(modoOscuro){
     stroke(255,255,255);
+   }else{
+     stroke(0,0,0);
+   }
     textAlign(CENTER, CENTER);
     textSize(13);
     if(!activo){
-     fill(0,0,0);
+     if(modoOscuro){ 
+      fill(0,0,0);
+     }else{
+      fill(255,255,255);
+     }
      circle( x + 4, y + 4, diametro);
      circle(x, y, diametro);
-     fill(255,255,255);
+     
+     if(modoOscuro){ 
+      fill(255,255,255);
+     }else{
+      fill(0,0,0);
+     }
      text(texto,x,y);
     }else{
+     if(modoOscuro){
      fill(255,255,255);
-     circle(x, y, diametro);
-     fill(0,0,0);
+     }else{
+      fill(0,0,0); 
+     }
+     circle(x+4, y+4, diametro);
+     if(modoOscuro){
+      fill(0,0,0);
+     }else{
+      fill(255,255,255);
+     }
      text(texto,x+4,y+4);
     }
     fill(255,255,255);
@@ -100,6 +125,7 @@ class Panel {
  float y;
  float ancho;
  float alto;
+ int expancion = 0;
  String titulo;
  
  Panel(float x, float y, float ancho, float alto, String titulo){
@@ -111,18 +137,45 @@ class Panel {
  }
  
  void dibujar(){
+  rectMode(CENTER);
   textAlign(CENTER, CENTER);
-  stroke(255,255,255);
-  fill(0,0,0);
-  rect(x,y,ancho,alto,20);
+  boolean mouseEnPanel = (x - ancho/2) <  mouseX & (x + ancho/2) > mouseX & (y-alto/2) < mouseY & (y+alto/2) > mouseY;
   
+  if(mouseEnPanel){
+   if(expancion < 15){
+    expancion +=1;
+    alto+=1;
+    ancho+=1;
+   }
+  }else{
+   if(expancion > 0){
+    expancion-=1;
+    alto-=1;
+    ancho-=1;
+   }
+  }
+  
+  if(modoOscuro){
+   stroke(255,255,255);
+   fill(0,0,0);
+  }else{
+   stroke(0,0,0);
+   fill(255,255,255);
+  }
+  rect(x,y,ancho,alto,20);
+  if(modoOscuro){
   fill(255,255,255);
+  }else{
+    fill(0,0,0);
+  }
   textSize(13);
   textAlign(CENTER,CENTER);
   text(titulo, x, y-alto*0.4);
   
   
  }
+   
+ 
 }
 
 void cambiarEstado(estadosSistema nuevoEstado, String mensajeEstado){
@@ -137,28 +190,29 @@ void cambiarEstado(estadosSistema nuevoEstado, String mensajeEstado){
 }
 
 void inicializarInterfaz(){
-  panelEventos = new Panel(width * 0.2, height * 0.3, width * 0.3, height * 0.35, "Eventos recientes:");
-  panelLuces = new Panel(width * 0.70, height * 0.215, width * 0.5, height * 0.175, "Control de luces");
-  panelCerradura = new Panel(width * 0.70, height * 0.7875, width * 0.5, height * 0.175, "Control de cerradura");
-  panelSensor = new Panel(width * 0.7, height * 0.5, width * 0.35, height * 0.3, "SENSOR AMBIENTAL");
-  panelRfid = new Panel(width * 0.2, height * 0.7, width * 0.3, height * 0.35, "USUARIOS RFID");
+  panelEventos = new Panel(width * 0.25, height * 0.3, width * 0.3, height * 0.35, "Eventos recientes:");
+  panelLuces = new Panel(width * 0.5, height * 0.3, width * 0.15, height * 0.35, "Control de luces");
+  panelCerradura = new Panel(width * 0.5, height * 0.7, width * 0.15, height * 0.35, "Control de cerradura");
+  panelSensor = new Panel(width * 0.75, height * 0.5, width * 0.3, height * 0.75, "SENSOR AMBIENTAL");
+  panelRfid = new Panel(width * 0.25, height * 0.7, width * 0.3, height * 0.35, "USUARIOS RFID");
   
  for(int i =0; i<3; i++){
-  float bx = width * (0.7 - (i-1) *0.16);
-  float by = height *0.215;
-  botonesLuces[i] = new Boton(bx, by, width * 0.1, "Led " + (-i - 1 + 3));
+  float bx = width * 0.5;
+  float by = height * (0.325 - (i-1) * 0.1);
+  botonesLuces[i] = new Boton(bx, by, width * 0.05, "Led " + (-i - 1 + 3));
  }
 
-  btnAbrir = new Boton(width * 0.8, height * 0.7875, width * 0.1, "Abrir");
-  btnCerrar = new Boton(width * 0.6, height * 0.7875, width * 0.1, "Cerrar");
-  btnActualizarEstado = new Boton(width * 0.7, height * 0.5, width * 0.17, "Actualizar estado");
-  btnRegistrarTarjeta = new Boton(width * 0.13, height * 0.81, width * 0.1, "Registrar\ntarjeta");
-  btnCancelarRegistro = new Boton(width * 0.27, height * 0.81, width * 0.1, "Cancelar\nregistro");
+  btnAbrir = new Boton(width * 0.47, height * 0.7, width * 0.05, "Abrir");
+  btnCerrar = new Boton(width * 0.53, height * 0.7, width * 0.05, "Cerrar");
+  btnActualizarEstado = new Boton(width * 0.75, height * 0.35, width * 0.1, "Actualizar estado");
+  btnRegistrarTarjeta = new Boton(width * 0.18, height * 0.8, width * 0.075, "Registrar\ntarjeta");
+  btnCancelarRegistro = new Boton(width * 0.32, height * 0.8, width * 0.075, "Cancelar\nregistro");
+  btnModoOscuro = new Boton(width*0.05, height*0.05, width*0.05, "☼");
 }
 
 void setup(){
   
-  size(600,600);
+  size(1080, 720);
   eventos = new ArrayList<String>();
   for(int i = 0; i<10; i++){
     eventos.add("Evento de ejemplo"+ i);
@@ -173,8 +227,21 @@ void setup(){
 }
 
 void draw() {
-  background(0,0,0);
-  fill(255,255,255);
+     if(modoOscuro){
+      if(bgColor!=0){
+       bgColor-=15;
+      }
+    }else{
+      if(bgColor!=255){
+       bgColor+=15;
+      }
+    }
+  background(bgColor,bgColor,bgColor);
+  if(modoOscuro){
+   fill(255,255,255);
+  }else{
+   fill(0,0,0);
+  }
   textAlign(CENTER);
   rectMode(CENTER);
   textSize(15);
@@ -186,11 +253,11 @@ void draw() {
     int maxScroll = max(0, eventos.size() - 7);
     scroll = constrain(scroll, 0, maxScroll);
     for (int i = scroll; i < min(eventos.size(), scroll + 7); i++) {
-      text(eventos.get(i), width * 0.2, height * 0.3 - 40 + 20 * (i - scroll));
+      text(eventos.get(i), width * 0.25, height * 0.3 - 40 + 20 * (i - scroll));
     }
   }
   
-  actualizarEstado();
+ actualizarEstado();
   
  panelLuces.dibujar();
  for (int i = 0; i < 3; i++) {
@@ -202,28 +269,39 @@ void draw() {
  btnAbrir.setActivo(cerraduraEstado);
  btnCerrar.setActivo(!cerraduraEstado);
  btnAbrir.dibujar();
- btnCerrar.dibujar();
+btnCerrar.dibujar();
  textSize(13);
- text("Puerta: " + puertaEstado, width*0.7, height*0.870);
+ text("Puerta:\n" + puertaEstado, width*0.5, height*0.8);
+ 
+ btnModoOscuro.dibujar();
  
  panelSensor.dibujar();
- text(sensorEstado, width * 0.7, height * 0.625);
+ text(sensorEstado, width * 0.75, height * 0.475);
   if (!mousePressed) {
      btnActualizarEstado.setActivo(false);
      btnRegistrarTarjeta.setActivo(false);
      btnCancelarRegistro.setActivo(false);
+     btnModoOscuro.setActivo(false);
    }
    btnActualizarEstado.dibujar();
-
+ 
   panelRfid.dibujar(); 
   btnRegistrarTarjeta.dibujar();
   btnCancelarRegistro.dibujar();
-  text("Tarjetas registradas: "+ usuarios.size(), width*0.2, height * 0.65);
-  text("Ultima tarjeta: " + ultimaTarjeta, width*0.2,height*0.7);
-  text("Ultimo acceso: " + ultimoAcceso, width*0.2, height*0.75);
+   if(modoOscuro){
+   fill(255,255,255);
+  }else{
+   fill(0,0,0);
+  }
+  text("Tarjetas registradas: "+ usuarios.size(), width*0.25, height * 0.60);
+  text("Ultima tarjeta: " + ultimaTarjeta, width*0.25,height*0.65);
+  text("Ultimo acceso: " + ultimoAcceso, width*0.25, height*0.7);
   if(estadoSistema == estadosSistema.INGRESANDO_NOMBRE){
     text("Nombre "+ idPendiente + ": " + nombre, width*0.5, height * 0.9);  
  }    
+ 
+   dibujarGraficoRegresion(width * 0.625, height * 0.51, width*0.25, height*0.3);
+
 }
 
 void actualizarEstado(){
@@ -343,6 +421,12 @@ void mousePressed(){
     }
     return;
   }
+  if(btnModoOscuro.fueClicado(mouseX, mouseY)){
+   modoOscuro = !modoOscuro; 
+   btnModoOscuro.setActivo(true);
+ 
+  }
+ 
   
 }
 
@@ -527,9 +611,8 @@ String procesarTexto(String texto){
     }
      csv += id;
    }
-   if(csv.length()>0){
      enviarComando("USUARIOS="+ csv);
-   }
+   
  }
  
  void cargarUsuarios(){
@@ -656,4 +739,62 @@ float predecirTemperatura(float futuroMin) {
     return Float.NaN;
   }
   return pendienteTemp * futuroMin + ordenadaTemp;
+}
+
+void dibujarGraficoRegresion(float x0, float y0, float w, float h) {
+  stroke(70, 80, 95);
+  fill(24, 29, 38);
+  rectMode(CORNER);
+  rect(x0, y0, w, h, 8);
+
+  if (totalMuestrasReg < 2) {
+    fill(200);
+    textAlign(CENTER, CENTER);
+    text("Recolectando muestras para ajustar la recta...", x0 +w/2 , y0+h/2 );
+    return;
+  }
+
+  float xMin = tiemposRegMin[0];
+  float xMax = tiemposRegMin[totalMuestrasReg - 1];
+  if (abs(xMax - xMin) < 1e-6) {
+    xMax = xMin + 0.1;
+  }
+
+  float yMin = tempsRegC[0];
+  float yMax = tempsRegC[0];
+  for (int i = 1; i < totalMuestrasReg; i++) {
+    if (tempsRegC[i] < yMin) yMin = tempsRegC[i];
+    if (tempsRegC[i] > yMax) yMax = tempsRegC[i];
+  }
+  if (!Float.isNaN(tempProyectada5Min)) {
+    if (tempProyectada5Min < yMin) yMin = tempProyectada5Min;
+    if (tempProyectada5Min > yMax) yMax = tempProyectada5Min;
+  }
+  float margenY = max(0.5, (yMax - yMin) * 0.2);
+  yMin -= margenY;
+  yMax += margenY;
+
+  float y1 = predecirTemperatura(xMin);
+  float y2 = predecirTemperatura(xMax);
+  float px1 = map(xMin, xMin, xMax, x0 + 20, x0 + w - 20);
+  float py1 = map(y1, yMin, yMax, y0 + h - 20, y0 + 20);
+  float px2 = map(xMax, xMin, xMax, x0 + 20, x0 + w - 20);
+  float py2 = map(y2, yMin, yMax, y0 + h - 20, y0 + 20);
+
+  stroke(80, 200, 255);
+  strokeWeight(2);
+  line(px1, py1, px2, py2);
+
+  for (int i = 0; i < totalMuestrasReg; i++) {
+    float px = map(tiemposRegMin[i], xMin, xMax, x0 + 20, x0 + w - 20);
+    float py = map(tempsRegC[i], yMin, yMax, y0 + h - 20, y0 + 20);
+    fill(255, 190, 60);
+    noStroke();
+    circle(px, py, 7);
+  }
+
+  strokeWeight(1);
+  fill(220);
+  textAlign(LEFT, TOP);
+  text("Regresion lineal (ventana de " + totalMuestrasReg + " muestras)", x0 + 12, y0 + 10);
 }
