@@ -6,6 +6,8 @@ String estadoActual = "Conectando ESP...";
 
 //Scroll de Panel de eventos
 int scroll= 0;
+int EVENTOS_VISIBLES = 0;
+int maxScroll = 0;
 
 //Parametros de panel de Sensor ambiental
 String sensorEstado = "T-- C H: -- % Calculando tendencia...";
@@ -43,6 +45,7 @@ void setup(){
 
 //Dibuja la interfaz entera en función del modo claro/oscuro y actualiza el estado del sistema
 void draw() {
+
  if(modoOscuro){
   if(bgColor!=0){
     bgColor-=15;
@@ -70,14 +73,32 @@ void draw() {
  btnModoOscuro.dibujar();
   
  panelEventos.dibujar();
- if (eventos.size() != 0) {
-  int maxScroll = max(0, eventos.size() - EVENTOS_VISIBLES);
-  scroll = constrain(scroll, 0, maxScroll);
-  for (int i = scroll; i < min(eventos.size(), scroll + EVENTOS_VISIBLES); i++) {
-    text(eventos.get(i), width * 0.25, height * 0.3 - 40 + 20 * (i - scroll));
-   } //for()
-  } //if(eventos.size() != 0)
-  
+ 
+ textSize(12);
+ textAlign(LEFT, CENTER);
+ int separacionLinea = 18;
+ EVENTOS_VISIBLES = max(1, floor((panelEventos.alto * 0.70)/separacionLinea));
+ maxScroll = max(0, eventos.size() - EVENTOS_VISIBLES);
+ scroll = constrain(scroll, 0, maxScroll);
+ for (int i = 0; i < min(eventos.size(), EVENTOS_VISIBLES); i++) {
+   int id=eventos.size() - 1 - scroll - i;
+  if(id>=0){
+    String linea = ajustarTexto(eventos.get(id), panelEventos.ancho - 36);
+    text(linea,panelEventos.x - panelEventos.ancho *0.5 + separacionLinea, panelEventos.y - panelEventos.alto * 0.25 + separacionLinea * i);
+  } // if(id>0)
+ } // for
+ textAlign(CENTER, CENTER);
+ if(eventos.size() > EVENTOS_VISIBLES){
+      float barraX = panelEventos.x + panelEventos.ancho * 0.5 - 8;
+      float altoTotal = panelEventos.alto * 0.18;
+      float altoBarr = max(15, altoTotal * ((float) EVENTOS_VISIBLES / eventos.size()));
+      float posBarr = map(scroll, 0, maxScroll,(panelEventos.y - panelEventos.alto * 0.25) - 6,( panelEventos.y + panelEventos.alto * 0.43) - 6 - altoBarr);
+      
+      stroke(150);
+      strokeWeight(3);
+      line(barraX, posBarr, barraX, posBarr + altoBarr);
+      strokeWeight(1);
+ } // if(eventos.size() > EVENTOS_VISIBLES) 
 
  panelLuces.dibujar();
  for (int i = 0; i < 3; i++) {
@@ -128,13 +149,9 @@ void draw() {
 
 //Detecta el evento de girar la rueda del raton y cambia la variable scroll para desplazar eventos en pantalla
 void mouseWheel(processing.event.MouseEvent event){
- scroll+= event.getCount(); 
- if(scroll < 0){
-   scroll = 0; 
-  } //if(scroll < 0)
- if(scroll>=(eventos.size()-EVENTOS_VISIBLES)){
-  scroll = eventos.size()-EVENTOS_VISIBLES; 
- } //if(scroll>=(eventos.size()-EVENTOS_VISIBLES))
+ EVENTOS_VISIBLES = max(1, floor((panelEventos.alto * 0.75)/18));
+ maxScroll = max(0, eventos.size() - EVENTOS_VISIBLES);
+ scroll = constrain(scroll + event.getCount(), 0, maxScroll); 
 } //mouseWheel
 
 //Detecta el evento de presionar mouse y si está dentro del rango de un boton de la interfaz lo pulsa
